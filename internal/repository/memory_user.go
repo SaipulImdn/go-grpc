@@ -12,91 +12,78 @@ import (
 var ErrUserNotFound = errors.New("user not found")
 
 type memoryUserRepository struct {
-	users map[string]*domain.User
-	mutex sync.RWMutex
+    users sync.Map
 }
 
 func NewMemoryUserRepository() domain.UserRepository {
-	return &memoryUserRepository{
-		users: make(map[string]*domain.User),
-	}
+    return &memoryUserRepository{}
 }
 
 func (r *memoryUserRepository) Create(ctx context.Context, user *domain.User) error {
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-
-	user.CreatedAt = time.Now()
-	user.UpdatedAt = time.Now()
-	r.users[user.ID] = user
-	return nil
+    now := time.Now()
+    user.CreatedAt = now
+    user.UpdatedAt = now   
+    r.users.Store(user.ID, user)
+    return nil
 }
 
 func (r *memoryUserRepository) GetByID(ctx context.Context, id string) (*domain.User, error) {
-	r.mutex.RLock()
-	defer r.mutex.RUnlock()
-
-	user, exists := r.users[id]
-	if !exists {
-		return nil, ErrUserNotFound
-	}
-	return user, nil
+    val, ok := r.users.Load(id)
+    if !ok {
+        return nil, ErrUserNotFound
+    }
+    user, _ := val.(*domain.User)
+    return user, nil
 }
 
 func (r *memoryUserRepository) Update(ctx context.Context, user *domain.User) error {
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-
-	existingUser, exists := r.users[user.ID]
-	if !exists {
-		return ErrUserNotFound
-	}
-
-	existingUser.Name = user.Name
-	existingUser.Email = user.Email
-	existingUser.UpdatedAt = time.Now()
-	return nil
+    val, ok := r.users.Load(user.ID)
+    if !ok {
+        return ErrUserNotFound
+    }
+    existingUser, _ := val.(*domain.User)
+    existingUser.Name = user.Name
+    existingUser.Email = user.Email
+    existingUser.UpdatedAt = time.Now()
+    r.users.Store(user.ID, existingUser)
+    return nil
 }
 
 func (r *memoryUserRepository) Delete(ctx context.Context, id string) error {
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-
-	if _, exists := r.users[id]; !exists {
-		return ErrUserNotFound
-	}
-
-	delete(r.users, id)
-	return nil
+    _, ok := r.users.Load(id)
+    if !ok {
+        return ErrUserNotFound
+    }
+    r.users.Delete(id)
+    return nil
 }
 
 func (r *memoryUserRepository) List(ctx context.Context, page, limit int32) ([]domain.User, int32, error) {
-	r.mutex.RLock()
-	defer r.mutex.RUnlock()
+    var users []domain.User
+    var total int32
 
-	var users []domain.User
-	total := int32(len(r.users))
+    r.users.Range(func(_, value any) bool {
+        user, _ := value.(*domain.User)
+        users = append(users, *user)
+        total++
+        return true
+    })
 
-	if page < 1 {
-		page = 1
-	}
-	if limit < 1 {
-		limit = 10
-	}
+    if page < 1 {
+        page = 1
+    }
+    if limit < 1 {
+        limit = 10
+    }
 
-	start := (page - 1) * limit
-	end := start + limit
+    start := (page - 1) * limit
+    end := start + limit
+    if start > total {
+        return []domain.User{}, total, nil
+    }
+    if end > total {
+        end = total
+    }
 
-	i := int32(0)
-	for _, user := range r.users {
-		if i >= start && i < end {
-			users = append(users, *user)
-		}
-		i++
-		if i >= end {
-			break
-		}
-	}
-
-	return users, total, nil
+    return users[start:end], total, nil
 }
