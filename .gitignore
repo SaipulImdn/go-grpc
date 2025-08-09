@@ -1,0 +1,12 @@
+bin/
+*.log
+.env
+.DS_Store
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+vendor/
